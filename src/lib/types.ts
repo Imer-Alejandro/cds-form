@@ -8,7 +8,8 @@ export type QuestionType =
   | "DATE"
   | "EMAIL"
   | "NET_PROMOTER_SCORE"
-  | "DEPARTMENT_SELECT";
+  | "DEPARTMENT_SELECT"
+  | "SIGNATURE";
 
 export interface SurveyQuestion {
   id: string;
@@ -25,7 +26,12 @@ export interface SurveyQuestion {
 }
 
 export interface SurveyResponse {
-  [questionId: string]: string | string[] | number;
+  [questionId: string]: string | string[] | number | SignatureResponse;
+}
+
+export interface SignatureResponse {
+  name: string;
+  imageData: string;
 }
 
 export interface DashboardStats {

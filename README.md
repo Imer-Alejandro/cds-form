@@ -42,9 +42,14 @@ SMTP_HOST="smtp.gmail.com"
 SMTP_PORT="587"
 SMTP_USER="tu-email@gmail.com"
 SMTP_PASSWORD="tu-contraseña-app"
+ONEDRIVE_CLIENT_ID="id-de-aplicacion-entra"
+ONEDRIVE_TENANT_ID="id-del-tenant"
+ONEDRIVE_CLIENT_SECRET="secreto-de-aplicacion"
+SHAREPOINT_SITE_URL="https://tu-organizacion.sharepoint.com/sites/tu-sitio"
 ```
 
 > **Producción**: configura `AUTH_SECRET` con un valor aleatorio y seguro, y `NEXT_PUBLIC_BASE_URL` con la URL pública.
+> Para usar preguntas de firma, concede a la aplicación permisos de Microsoft Graph `Sites.ReadWrite.All` o `Sites.Selected` con acceso al sitio. Las firmas se guardan en la carpeta `Firmas` de la biblioteca de documentos predeterminada; los enlaces respetan los permisos de SharePoint. La firma manuscrita no es una firma digital certificada.
 
 ## Scripts
 

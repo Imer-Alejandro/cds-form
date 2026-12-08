@@ -94,6 +94,21 @@ function parseOptions(q: Question): string[] {
   }
 }
 
+function parseSignatureResult(value: string | null): { name: string; url: string } | null {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object") return null;
+    const signature = parsed as { name?: unknown; url?: unknown };
+    if (typeof signature.name !== "string" || typeof signature.url !== "string") return null;
+    const url = new URL(signature.url);
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".sharepoint.com")) return null;
+    return { name: signature.name, url: url.toString() };
+  } catch {
+    return null;
+  }
+}
+
 function getQuestionAnalysis(question: Question, responses: Response[]) {
   const answers = responses
     .flatMap((r) => r.answers)
@@ -372,6 +387,9 @@ export default function SurveyResultsPage() {
           } catch {
             row[q.title] = ans?.value || "";
           }
+        } else if (q.type === "SIGNATURE") {
+          const signature = parseSignatureResult(ans?.value || null);
+          row[q.title] = signature ? `${signature.name} — ${signature.url}` : "";
         } else {
           row[q.title] = ans?.value || "";
         }
@@ -875,14 +893,34 @@ export default function SurveyResultsPage() {
                                 } catch {
                                   displayValue = ans?.value || "—";
                                 }
+                              } else if (q.type === "SIGNATURE") {
+                                displayValue = parseSignatureResult(ans?.value || null)?.name || "—";
                               } else if (ans?.value) {
                                 displayValue = ans.value;
                               }
+                              const signature = q.type === "SIGNATURE"
+                                ? parseSignatureResult(ans?.value || null)
+                                : null;
 
                               return (
                                 <div key={q.id} className="flex gap-3 py-2 border-b border-slate-50 last:border-0">
                                   <span className="text-xs font-medium text-slate-400 w-48 shrink-0 pt-0.5">{q.title}</span>
-                                  <span className="text-sm text-slate-700 font-medium">{displayValue}</span>
+                                  <span className="text-sm text-slate-700 font-medium">
+                                    {displayValue}
+                                    {signature && (
+                                      <>
+                                        {" · "}
+                                        <a
+                                          href={signature.url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-[#0d7377] underline"
+                                        >
+                                          Consultar firma
+                                        </a>
+                                      </>
+                                    )}
+                                  </span>
                                 </div>
                               );
                             })}

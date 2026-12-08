@@ -112,7 +112,9 @@ export async function PUT(
         ...(randomizeQuestions !== undefined && { randomizeQuestions }),
         ...(expiresAt && { expiresAt: new Date(expiresAt) }),
         ...(participationThreshold !== undefined && {
-          participationThreshold: Math.min(100, Math.max(1, Number(participationThreshold) || 100)),
+          participationThreshold: Number.isFinite(Number(participationThreshold))
+            ? Math.min(100, Math.max(0, Number(participationThreshold)))
+            : 100,
         }),
         ...(isPublished && !existing?.publishedAt && { publishedAt: new Date() }),
       },

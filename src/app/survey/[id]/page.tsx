@@ -5,7 +5,9 @@ import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/Button";
 import { LoadingSpinner } from "@/components/Loading";
 import { showToast } from "@/components/Alert";
+import { SignaturePad } from "@/components/SignaturePad";
 import { motion, AnimatePresence } from "framer-motion";
+import type { SignatureResponse } from "@/lib/types";
 
 interface Question {
   id: string;
@@ -28,6 +30,25 @@ interface Survey {
   questions: Question[];
   showProgressBar: boolean;
   randomizeQuestions: boolean;
+}
+
+function isQuestionAnswered(question: Question, answer: unknown): boolean {
+  if (question.type === "SIGNATURE") {
+    if (typeof answer !== "object" || answer === null || Array.isArray(answer)) {
+      return false;
+    }
+    return (
+      "name" in answer &&
+      "imageData" in answer &&
+      typeof answer.name === "string" &&
+      answer.name.trim().length > 0 &&
+      typeof answer.imageData === "string" &&
+      answer.imageData.startsWith("data:image/png;base64,")
+    );
+  }
+  if (Array.isArray(answer)) return answer.length > 0;
+  if (typeof answer === "string") return answer.trim().length > 0;
+  return answer !== null && answer !== undefined;
 }
 
 const AUTO_ADVANCE_MS = 600;
@@ -209,7 +230,7 @@ export default function RespondSurveyPage() {
     if (!survey) return;
 
     for (const question of survey.questions) {
-      if (question.required && !answers[question.id]) {
+      if (question.required && !isQuestionAnswered(question, answers[question.id])) {
         showToast(`Por favor responde: ${question.title}`, "error");
         setDirection(1);
         setCurrentQuestionIndex(survey.questions.findIndex((q) => q.id === question.id));
@@ -222,7 +243,14 @@ export default function RespondSurveyPage() {
       completedRef.current = true;
       const formattedAnswers = survey.questions.map((q) => ({
         questionId: q.id,
-        value: answers[q.id] != null ? String(answers[q.id]) : null,
+        value:
+          q.type === "SIGNATURE"
+            ? isQuestionAnswered(q, answers[q.id])
+              ? answers[q.id]
+              : null
+            : answers[q.id] != null
+              ? String(answers[q.id])
+              : null,
         selectedOptions:
           q.type === "CHECKBOX"
             ? Array.isArray(answers[q.id]) ? answers[q.id] : []
@@ -243,12 +271,15 @@ export default function RespondSurveyPage() {
         }),
       });
 
-      if (!response.ok) throw new Error("Failed to submit");
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || "Error al enviar la respuesta.");
+      }
       localStorage.removeItem(`survey_response_${surveyId}`);
       setSubmitted(true);
     } catch (error) {
       completedRef.current = false;
-      showToast("Error al enviar la respuesta", "error");
+      showToast(error instanceof Error ? error.message : "Error al enviar la respuesta", "error");
     } finally {
       setSubmitting(false);
     }
@@ -308,10 +339,10 @@ export default function RespondSurveyPage() {
   const currentQuestion = survey.questions[currentQuestionIndex];
   const progress = ((currentQuestionIndex + 1) / survey.questions.length) * 100;
   const isLast = currentQuestionIndex === survey.questions.length - 1;
-  const hasAnswer = answers[currentQuestion.id] != null && answers[currentQuestion.id] !== "" &&
-    !(Array.isArray(answers[currentQuestion.id]) && answers[currentQuestion.id].length === 0);
-  const needsManualAdvance = currentQuestion.type === "CHECKBOX" || currentQuestion.type === "SCALE" || currentQuestion.type === "SHORT_TEXT" || currentQuestion.type === "LONG_TEXT" || currentQuestion.type === "EMAIL";
+  const hasAnswer = isQuestionAnswered(currentQuestion, answers[currentQuestion.id]);
+  const needsManualAdvance = ["CHECKBOX", "SCALE", "SHORT_TEXT", "LONG_TEXT", "EMAIL", "SIGNATURE"].includes(currentQuestion.type);
   const canSkip = !currentQuestion.required;
+  const signatureAnswer = answers[currentQuestion.id] as SignatureResponse | undefined;
 
   return (
     <main className="min-h-screen bg-[#f5f5f5] py-8 px-6 flex items-center">
@@ -498,6 +529,53 @@ export default function RespondSurveyPage() {
                         autoFocus
                         className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-5 py-3.5 text-center text-slate-900 placeholder-slate-400 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-500/10"
                       />
+                    </div>
+                  )}
+
+                  {currentQuestion.type === "SIGNATURE" && (
+                    <div className="mx-auto max-w-md space-y-4">
+                      <div>
+                        <label
+                          htmlFor={`signature-name-${currentQuestion.id}`}
+                          className="mb-1.5 block text-sm font-medium text-slate-700"
+                        >
+                          Nombre completo
+                        </label>
+                        <input
+                          id={`signature-name-${currentQuestion.id}`}
+                          type="text"
+                          maxLength={120}
+                          autoComplete="name"
+                          value={signatureAnswer?.name || ""}
+                          onChange={(event) =>
+                            setAnswers((previous) => ({
+                              ...previous,
+                              [currentQuestion.id]: {
+                                ...signatureAnswer,
+                                name: event.target.value,
+                              },
+                            }))
+                          }
+                          placeholder="Escribe tu nombre"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-slate-900 placeholder-slate-400 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-500/10"
+                        />
+                      </div>
+                      <SignaturePad
+                        value={signatureAnswer?.imageData || ""}
+                        onChange={(imageData) =>
+                          setAnswers((previous) => ({
+                            ...previous,
+                            [currentQuestion.id]: {
+                              ...signatureAnswer,
+                              name: signatureAnswer?.name || "",
+                              imageData,
+                            },
+                          }))
+                        }
+                      />
+                      <p className="text-xs leading-relaxed text-slate-500">
+                        La firma manuscrita y el nombre se guardarán en SharePoint. No es una firma digital certificada.
+                      </p>
                     </div>
                   )}
 

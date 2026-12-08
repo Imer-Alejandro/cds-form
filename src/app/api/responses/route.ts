@@ -9,13 +9,23 @@ import {
 } from "@/lib/auth";
 import { rateLimit, getClientIp, ipKey } from "@/lib/rate-limit";
 import { TOTAL_EMPLOYEES } from "@/lib/departments";
+import {
+  deleteSurveySignature,
+  SharePointIntegrationError,
+  SignatureValidationError,
+  uploadSurveySignature,
+} from "@/lib/sharepoint";
+import type { UploadedSignature } from "@/lib/sharepoint";
 
 async function authorizeSurveyView(request: NextRequest, surveyId: string) {
   const sessionCookie = request.cookies.get("sdc_session")?.value;
   const session = sessionCookie ? await verifyJWT(sessionCookie) : null;
   const survey = await prisma.survey.findUnique({
     where: { id: surveyId },
-    include: { departmentConfigs: true, questions: { select: { id: true, type: true } } },
+    include: {
+      departmentConfigs: true,
+      questions: { select: { id: true, type: true, required: true, title: true } },
+    },
   });
   if (!survey) return { authorized: false, status: 404, error: "Encuesta no encontrada" } as const;
   if (!canViewSurvey(session, survey)) {
@@ -26,6 +36,9 @@ async function authorizeSurveyView(request: NextRequest, surveyId: string) {
 
 // POST /api/responses - Create or submit a survey response
 export async function POST(request: NextRequest) {
+  const uploadedSignatures: UploadedSignature[] = [];
+  let signaturesCommitted = false;
+
   try {
     const ip = getClientIp(request);
     if (!rateLimit(ipKey(ip, "responses"), 30, 60 * 1000)) {
@@ -109,8 +122,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (!answers) {
-      return NextResponse.json({ error: "Missing answers" }, { status: 400 });
+    if (
+      !Array.isArray(answers) ||
+      answers.some(
+        (answer) =>
+          !answer ||
+          typeof answer !== "object" ||
+          typeof answer.questionId !== "string"
+      )
+    ) {
+      return NextResponse.json({ error: "Invalid answers" }, { status: 400 });
     }
 
     const access = await authorizeSurveyView(request, surveyId);
@@ -119,12 +140,91 @@ export async function POST(request: NextRequest) {
     }
 
     const existingId = body.responseId;
+    if (existingId) {
+      const existing = await prisma.response.findUnique({
+        where: { id: existingId },
+        select: { status: true, surveyId: true },
+      });
+      if (!existing || existing.surveyId !== surveyId || existing.status === "COMPLETED") {
+        return NextResponse.json(
+          { error: "Response already completed or not found" },
+          { status: 400 }
+        );
+      }
+    }
+
+    const questionsById = new Map(access.survey.questions.map((question) => [question.id, question]));
+    if (answers.some((answer) => !questionsById.has(answer.questionId))) {
+      return NextResponse.json({ error: "Invalid question in response" }, { status: 400 });
+    }
+
+    for (const question of access.survey.questions) {
+      if (question.type !== "SIGNATURE" || !question.required) continue;
+      const submitted = answers.find((answer) => answer.questionId === question.id);
+      if (!submitted?.value) {
+        return NextResponse.json(
+          { error: `La firma es obligatoria: ${question.title}` },
+          { status: 400 }
+        );
+      }
+    }
+
+    const answerRecords: {
+      questionId: string;
+      value: string | null;
+      selectedOptions: string | null;
+    }[] = [];
+
+    for (const answer of answers) {
+      const question = questionsById.get(answer.questionId);
+      if (!question) throw new Error("Validated question was not found.");
+
+      if (question.type === "SIGNATURE" && answer.value != null) {
+        if (typeof answer.value !== "object" || Array.isArray(answer.value)) {
+          throw new SignatureValidationError("La firma enviada no tiene un formato válido.");
+        }
+
+        let uploaded: UploadedSignature;
+        try {
+          uploaded = await uploadSurveySignature({
+            name: answer.value.name,
+            imageData: answer.value.imageData,
+            surveyId,
+            responseId: typeof existingId === "string" ? existingId : "new",
+          });
+        } catch (error) {
+          if (error instanceof SignatureValidationError || error instanceof SharePointIntegrationError) {
+            throw error;
+          }
+          throw new SharePointIntegrationError("No se pudo conectar con SharePoint para guardar la firma.");
+        }
+        uploadedSignatures.push(uploaded);
+        answerRecords.push({
+          questionId: answer.questionId,
+          value: JSON.stringify({
+            name: answer.value.name.trim(),
+            url: uploaded.url,
+            fileName: uploaded.fileName,
+            itemId: uploaded.id,
+          }),
+          selectedOptions: null,
+        });
+      } else {
+        answerRecords.push({
+          questionId: answer.questionId,
+          value: answer.value != null ? String(answer.value) : null,
+          selectedOptions: Array.isArray(answer.selectedOptions)
+            ? JSON.stringify(answer.selectedOptions)
+            : null,
+        });
+      }
+    }
+
     let response;
 
     if (existingId) {
-      const existing = await prisma.response.findUnique({ where: { id: existingId }, select: { status: true } });
-      if (existing && existing.status !== "COMPLETED") {
-        response = await prisma.response.update({
+      response = await prisma.$transaction(async (transaction) => {
+        await transaction.response.update({
           where: { id: existingId },
           data: {
             status: "COMPLETED",
@@ -134,75 +234,72 @@ export async function POST(request: NextRequest) {
             respondentName: respondentName || null,
             respondentDepartment: respondentDepartment || null,
           },
+        });
+        await transaction.answer.deleteMany({ where: { responseId: existingId } });
+        await transaction.answer.createMany({
+          data: answerRecords.map((answer) => ({
+            ...answer,
+            responseId: existingId,
+          })),
+        });
+        await transaction.surveyMetadata.updateMany({
+          where: { surveyId },
+          data: { completedResponses: { increment: 1 } },
+        });
+        return transaction.response.findUnique({
+          where: { id: existingId },
           include: { answers: true },
         });
-
-        await prisma.answer.deleteMany({ where: { responseId: existingId } });
-        await prisma.answer.createMany({
-          data: answers.map(
-            (answer: { questionId: string; value: string | number; selectedOptions?: string[] }) => ({
-              responseId: existingId,
-              questionId: answer.questionId,
-              value: answer.value != null ? String(answer.value) : null,
-              selectedOptions: answer.selectedOptions ? JSON.stringify(answer.selectedOptions) : null,
-            })
-          ),
-        });
-
-        const survey = await prisma.survey.findUnique({ where: { id: surveyId }, include: { metadata: true } });
-        if (survey?.metadata) {
-          await prisma.surveyMetadata.update({
-            where: { id: survey.metadata.id },
-            data: {
-              completedResponses: { increment: 1 },
-            },
-          });
-        }
-      } else {
-        return NextResponse.json({ error: "Response already completed or not found" }, { status: 400 });
-      }
-    } else {
-      response = await prisma.response.create({
-        data: {
-          surveyId,
-          respondentId: respondentId || null,
-          respondentEmail: respondentEmail || null,
-          respondentName: respondentName || null,
-          respondentDepartment: respondentDepartment || null,
-          status: "COMPLETED",
-          completedAt: new Date(),
-          answers: {
-            create: answers.map(
-              (answer: { questionId: string; value: string | number; selectedOptions?: string[] }) => ({
-                questionId: answer.questionId,
-                value: answer.value != null ? String(answer.value) : null,
-                selectedOptions: answer.selectedOptions ? JSON.stringify(answer.selectedOptions) : null,
-              })
-            ),
-          },
-        },
-        include: { answers: true },
       });
-
-      const survey = await prisma.survey.findUnique({ where: { id: surveyId }, include: { metadata: true } });
-      if (survey?.metadata) {
-        await prisma.surveyMetadata.update({
-          where: { id: survey.metadata.id },
+    } else {
+      response = await prisma.$transaction(async (transaction) => {
+        const createdResponse = await transaction.response.create({
+          data: {
+            surveyId,
+            respondentId: respondentId || null,
+            respondentEmail: respondentEmail || null,
+            respondentName: respondentName || null,
+            respondentDepartment: respondentDepartment || null,
+            status: "COMPLETED",
+            completedAt: new Date(),
+            answers: { create: answerRecords },
+          },
+          include: { answers: true },
+        });
+        await transaction.surveyMetadata.updateMany({
+          where: { surveyId },
           data: {
             totalResponses: { increment: 1 },
             completedResponses: { increment: 1 },
           },
         });
-      }
+        return createdResponse;
+      });
     }
 
+    signaturesCommitted = true;
     triggerCompletionEmails(surveyId).catch((err) =>
       console.error("Failed to send completion emails:", err)
     );
 
     return NextResponse.json(response, { status: 201 });
   } catch (error) {
+    if (!signaturesCommitted) {
+      await Promise.all(
+        uploadedSignatures.map((signature) =>
+          deleteSurveySignature(signature.id).catch((cleanupError) => {
+            console.error("Failed to remove an uncommitted SharePoint signature:", cleanupError);
+          })
+        )
+      );
+    }
     console.error("Error submitting response:", error);
+    if (error instanceof SignatureValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    if (error instanceof SharePointIntegrationError) {
+      return NextResponse.json({ error: error.message }, { status: 502 });
+    }
     return NextResponse.json(
       { error: "Failed to submit response" },
       { status: 500 }

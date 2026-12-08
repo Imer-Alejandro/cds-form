@@ -102,7 +102,9 @@ export async function POST(request: NextRequest) {
         createdBy: session.userId,
         participationThreshold:
           participationThreshold !== undefined
-            ? Math.min(100, Math.max(1, Number(participationThreshold) || 100))
+            ? Number.isFinite(Number(participationThreshold))
+              ? Math.min(100, Math.max(0, Number(participationThreshold)))
+              : 100
             : undefined,
         metadata: {
           create: {},

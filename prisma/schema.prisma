@@ -119,6 +119,7 @@ enum QuestionType {
   EMAIL
   NET_PROMOTER_SCORE // NPS
   DEPARTMENT_SELECT
+  SIGNATURE
 }
 
 // Answer model - Individual answers to questions

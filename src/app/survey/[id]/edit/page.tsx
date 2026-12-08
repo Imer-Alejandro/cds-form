@@ -60,6 +60,7 @@ const questionTypes = [
   { value: "EMAIL", label: "Email", icon: "📧", hasOptions: false },
   { value: "NET_PROMOTER_SCORE", label: "NPS", icon: "📈", hasOptions: false },
   { value: "DEPARTMENT_SELECT", label: "Selección de Departamento", icon: "🏢", hasOptions: true, autoOptions: true },
+  { value: "SIGNATURE", label: "Firma", icon: "✒️", hasOptions: false },
 ];
 
 const emptyQuestion = {
@@ -437,19 +438,22 @@ export default function SurveyEditorPage() {
                 </div>
                 {survey.questions.some((q) => q.type === "DEPARTMENT_SELECT") && (
                   <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200/70 bg-slate-50/80 p-3">
-                    <span className="text-sm font-semibold text-slate-700">Umbral de participación</span>
+                    <span className="text-sm font-semibold text-slate-700">Visibilidad de resultados</span>
                     <select
                       className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0d7377]/30"
                       value={survey.participationThreshold ?? 100}
                       disabled={savingThreshold}
                       onChange={(e) => handleSaveThreshold(Number(e.target.value))}
                     >
+                      <option value={0}>Siempre visibles</option>
                       {[100, 95, 90, 85, 80, 70, 60, 50].map((v) => (
                         <option key={v} value={v}>{v}%</option>
                       ))}
                     </select>
                     <p className="text-xs text-slate-400">
-                      Los resultados por departamento se revelan al alcanzar este % de participación.
+                      {survey.participationThreshold === 0
+                        ? "Los resultados estarán visibles desde el inicio."
+                        : "Los resultados se revelan al alcanzar este % de participación."}
                     </p>
                   </div>
                 )}

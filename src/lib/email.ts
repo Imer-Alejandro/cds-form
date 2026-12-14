@@ -70,6 +70,12 @@ export async function sendEmail(options: EmailOptions): Promise<{ success: boole
       text: options.text,
     });
 
+    if (result.accepted.length === 0 || result.rejected.length > 0) {
+      throw new Error(
+        `SMTP no aceptó todos los destinatarios. Rechazados: ${result.rejected.map(String).join(", ") || "ninguno"}`
+      );
+    }
+
     return { success: true, messageId: result.messageId };
   } catch (error) {
     console.error("Error sending email:", error);

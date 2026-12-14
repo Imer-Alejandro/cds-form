@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Solo se permiten correos corporativos autorizados" }, { status: 403 });
     }
 
-    let user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({ where: { email } });
     if (mode === "login" && !user) {
       return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
     }
@@ -51,6 +51,7 @@ export async function POST(request: NextRequest) {
              <p>Haz clic en el siguiente enlace para ${mode === "register" ? "registrarte y entrar" : "iniciar sesión"} — expira en 15 minutos:</p>
              <p><a href="${link}" style="background:#2563eb;color:#fff;padding:10px 14px;border-radius:6px;text-decoration:none;">${mode === "register" ? "Crear acceso" : "Iniciar sesión"}</a></p>
              <p>Si no solicitaste este enlace, ignora este correo.</p>`,
+      text: `Hola ${email.split("@")[0] || ""},\n\nAbre este enlace para ${mode === "register" ? "registrarte y entrar" : "iniciar sesión"} (expira en 15 minutos):\n${link}\n\nSi no solicitaste este enlace, ignora este correo.`,
     });
 
     return NextResponse.json({ success: true });

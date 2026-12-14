@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyJWT, canManageSurvey, isAllowedOrigin } from "@/lib/auth";
+import { verifyJWT, canEditSurvey, isAllowedOrigin } from "@/lib/auth";
 
 async function authorizeSurvey(request: NextRequest, surveyId: string) {
   const sessionCookie = request.cookies.get("sdc_session")?.value;
@@ -9,11 +9,11 @@ async function authorizeSurvey(request: NextRequest, surveyId: string) {
 
   const survey = await prisma.survey.findUnique({
     where: { id: surveyId },
-    include: { departmentConfigs: true },
+    include: { accessGrants: { where: { userId: session.userId } } },
   });
   if (!survey) return { authorized: false, status: 404, error: "Encuesta no encontrada" };
 
-  if (!canManageSurvey(session, survey)) {
+  if (!canEditSurvey(session, survey)) {
     return { authorized: false, status: 403, error: "No autorizado" };
   }
 
@@ -136,6 +136,13 @@ export async function PUT(
         { status: 400 }
       );
     }
+    const existingQuestion = await prisma.question.findFirst({
+      where: { id: questionId, surveyId: id },
+      select: { id: true },
+    });
+    if (!existingQuestion) {
+      return NextResponse.json({ error: "Pregunta no encontrada" }, { status: 404 });
+    }
 
     const body = await request.json();
     const { title, description, type, required, options, minValue, maxValue, minLabel, maxLabel, order } = body;
@@ -191,9 +198,12 @@ export async function DELETE(
       );
     }
 
-    await prisma.question.delete({
-      where: { id: questionId },
+    const deleted = await prisma.question.deleteMany({
+      where: { id: questionId, surveyId: id },
     });
+    if (deleted.count === 0) {
+      return NextResponse.json({ error: "Pregunta no encontrada" }, { status: 404 });
+    }
 
     return NextResponse.json({ message: "Question deleted" });
   } catch (error) {
@@ -223,11 +233,24 @@ export async function PATCH(
     const body = await request.json();
     const { orderedIds } = body;
 
-    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+    if (
+      !Array.isArray(orderedIds) ||
+      orderedIds.length === 0 ||
+      orderedIds.some((questionId) => typeof questionId !== "string") ||
+      new Set(orderedIds).size !== orderedIds.length
+    ) {
       return NextResponse.json(
         { error: "orderedIds array is required" },
         { status: 400 }
       );
+    }
+
+    const [matchingQuestions, totalQuestions] = await Promise.all([
+      prisma.question.count({ where: { surveyId: id, id: { in: orderedIds } } }),
+      prisma.question.count({ where: { surveyId: id } }),
+    ]);
+    if (matchingQuestions !== orderedIds.length || totalQuestions !== orderedIds.length) {
+      return NextResponse.json({ error: "Las preguntas no pertenecen a esta encuesta" }, { status: 400 });
     }
 
     await prisma.$transaction(

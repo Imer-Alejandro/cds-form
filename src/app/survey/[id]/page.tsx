@@ -108,11 +108,14 @@ export default function RespondSurveyPage() {
     responseIdRef.current = existingId;
 
     if (existingId) {
-      fetch(`/api/responses?surveyId=${surveyId}&limit=1`)
+      fetch("/api/responses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ surveyId, responseId: existingId, action: "status" }),
+      })
         .then((r) => r.json())
         .then((data) => {
-          const resp = (data.responses || []).find((r: any) => r.id === existingId);
-          if (resp?.status === "COMPLETED") {
+          if (data.status === "COMPLETED") {
             setBlocked(true);
           }
         })

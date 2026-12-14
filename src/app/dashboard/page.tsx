@@ -33,6 +33,9 @@ interface Survey {
   description?: string;
   status: string;
   isPublished: boolean;
+  isOwner: boolean;
+  canEdit: boolean;
+  canRespond: boolean;
   createdAt: string;
   _count: { questions: number; responses: number };
   metadata: {
@@ -763,38 +766,55 @@ export default function Dashboard() {
                       )}
                       <div className="mt-2 flex gap-4 text-xs font-medium text-slate-500">
                         <span>{survey._count.questions} preguntas</span>
-                        <span>•</span>
-                        <span>{survey.metadata?.totalResponses ?? 0} respuestas</span>
-                        <span>•</span>
-                        <span>{(survey.metadata?.completionRate ?? 0).toFixed(0)}% finalización</span>
+                        {survey.canEdit && (
+                          <>
+                            <span>•</span>
+                            <span>{survey.metadata?.totalResponses ?? 0} respuestas</span>
+                            <span>•</span>
+                            <span>{(survey.metadata?.completionRate ?? 0).toFixed(0)}% finalización</span>
+                          </>
+                        )}
                         <span>•</span>
                         <span>{new Date(survey.createdAt).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" })}</span>
                       </div>
                     </div>
                     <div className="flex gap-2 shrink-0 flex-wrap justify-end">
-                      <button
-                        onClick={() => handleDuplicate(survey.id, survey.title)}
-                        disabled={duplicating === survey.id || deleting === survey.id}
-                        className="px-3 py-1 text-sm rounded-lg font-medium border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition shadow-sm"
-                      >
-                        {duplicating === survey.id ? "Duplicando..." : "Duplicar"}
-                      </button>
-                      <Link href={`/survey/${survey.id}/edit`}>
-                        <Button size="sm" variant="secondary">Editar</Button>
-                      </Link>
-                      <Link href={`/survey/${survey.id}/settings`}>
-                        <Button size="sm" variant="secondary">Compartir</Button>
-                      </Link>
-                      <Link href={`/survey/${survey.id}/results`}>
-                        <Button size="sm" variant="primary">Resultados</Button>
-                      </Link>
-                      <button
-                        onClick={() => handleDelete(survey.id, survey.title)}
-                        disabled={duplicating === survey.id || deleting === survey.id}
-                        className="px-3 py-1 text-sm rounded-lg font-medium border border-red-200 bg-white text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed transition shadow-sm"
-                      >
-                        {deleting === survey.id ? "Eliminando..." : "Eliminar"}
-                      </button>
+                      {survey.isOwner && (
+                        <>
+                          <button
+                            onClick={() => handleDuplicate(survey.id, survey.title)}
+                            disabled={duplicating === survey.id || deleting === survey.id}
+                            className="px-3 py-1 text-sm rounded-lg font-medium border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition shadow-sm"
+                          >
+                            {duplicating === survey.id ? "Duplicando..." : "Duplicar"}
+                          </button>
+                          <Link href={`/survey/${survey.id}/settings`}>
+                            <Button size="sm" variant="secondary">Compartir</Button>
+                          </Link>
+                          <button
+                            onClick={() => handleDelete(survey.id, survey.title)}
+                            disabled={duplicating === survey.id || deleting === survey.id}
+                            className="px-3 py-1 text-sm rounded-lg font-medium border border-red-200 bg-white text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed transition shadow-sm"
+                          >
+                            {deleting === survey.id ? "Eliminando..." : "Eliminar"}
+                          </button>
+                        </>
+                      )}
+                      {survey.canEdit && (
+                        <>
+                          <Link href={`/survey/${survey.id}/edit`}>
+                            <Button size="sm" variant="secondary">Editar</Button>
+                          </Link>
+                          <Link href={`/survey/${survey.id}/results`}>
+                            <Button size="sm" variant="primary">Resultados</Button>
+                          </Link>
+                        </>
+                      )}
+                      {survey.canRespond && (
+                        <Link href={`/survey/${survey.id}`}>
+                          <Button size="sm" variant="primary">Responder</Button>
+                        </Link>
+                      )}
                     </div>
                   </div>
                 </motion.div>

@@ -24,6 +24,7 @@ model User {
   surveys           Survey[]
   responses         Response[]
   departmentLeads   DepartmentConfig[]
+  surveyAccess      SurveyAccess[]
   
   @@index([email])
 }
@@ -42,6 +43,7 @@ model Survey {
   status            SurveyStatus @default(DRAFT)
   createdBy         String    @db.Uuid
   creator           User      @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  isShared          Boolean   @default(false)
   
   // Settings
   isPublished       Boolean   @default(false)
@@ -64,11 +66,27 @@ model Survey {
   questions         Question[]
   responses         Response[]
   departmentConfigs DepartmentConfig[]
+  accessGrants      SurveyAccess[]
   metadata          SurveyMetadata?
   
   @@index([createdBy])
   @@index([status])
   @@index([isPublished])
+}
+
+model SurveyAccess {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  surveyId   String   @db.Uuid
+  survey     Survey   @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  canRespond Boolean  @default(false)
+  canEdit    Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([surveyId, userId])
+  @@index([userId])
 }
 
 enum SurveyStatus {

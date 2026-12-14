@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyJWT, buildSurveyAccessFilter, isAllowedOrigin } from "@/lib/auth";
+import {
+  verifyJWT,
+  buildSurveyAccessFilter,
+  canEditSurvey,
+  canRespondSurvey,
+  isAllowedOrigin,
+} from "@/lib/auth";
 
 // GET /api/surveys - Get all surveys with filtering
 export async function GET(request: NextRequest) {
@@ -34,6 +40,7 @@ export async function GET(request: NextRequest) {
       where: finalWhere,
       include: {
         creator: { select: { id: true, name: true, email: true } },
+        accessGrants: { where: { userId: session.userId } },
         _count: {
           select: { questions: true, responses: true },
         },
@@ -46,18 +53,25 @@ export async function GET(request: NextRequest) {
 
     const total = await prisma.survey.count({ where: finalWhere });
 
-    const enrichedSurveys = surveys.map((s) => ({
-      ...s,
-      metadata: s.metadata
-        ? {
-            ...s.metadata,
-            completionRate:
-              s.metadata.totalResponses > 0
-                ? (s.metadata.completedResponses / s.metadata.totalResponses) * 100
-                : 0,
-          }
-        : null,
-    }));
+    const enrichedSurveys = surveys.map((s) => {
+      const canEdit = canEditSurvey(session, s);
+      return {
+        ...s,
+        isOwner: s.createdBy === session.userId,
+        canEdit,
+        canRespond: canRespondSurvey(session, s),
+        metadata: canEdit && s.metadata
+          ? {
+              ...s.metadata,
+              completionRate:
+                s.metadata.totalResponses > 0
+                  ? (s.metadata.completedResponses / s.metadata.totalResponses) * 100
+                  : 0,
+            }
+          : null,
+        _count: { ...s._count, responses: canEdit ? s._count.responses : 0 },
+      };
+    });
 
     return NextResponse.json({
       surveys: enrichedSurveys,

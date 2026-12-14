@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { buildExecutiveSummaryEmail, sendEmail } from "@/lib/email";
 import {
   verifyJWT,
-  canViewSurvey,
+  canRespondSurvey,
+  canEditSurvey,
   canBypassParticipationThreshold,
   getSessionFromRequest,
 } from "@/lib/auth";
@@ -25,13 +26,30 @@ async function authorizeSurveyView(request: NextRequest, surveyId: string) {
     include: {
       departmentConfigs: true,
       questions: { select: { id: true, type: true, required: true, title: true } },
+      accessGrants: session ? { where: { userId: session.userId } } : false,
     },
   });
   if (!survey) return { authorized: false, status: 404, error: "Encuesta no encontrada" } as const;
-  if (!canViewSurvey(session, survey)) {
+  if (!canRespondSurvey(session, survey)) {
     return { authorized: false, status: 403, error: "No autorizado" } as const;
   }
   return { authorized: true, survey } as const;
+}
+
+async function authorizeSurveyResults(request: NextRequest, surveyId: string) {
+  const session = await getSessionFromRequest(request);
+  const survey = await prisma.survey.findUnique({
+    where: { id: surveyId },
+    include: {
+      questions: { select: { id: true, type: true, required: true, title: true } },
+      accessGrants: session ? { where: { userId: session.userId } } : false,
+    },
+  });
+  if (!survey) return { authorized: false, status: 404, error: "Encuesta no encontrada" } as const;
+  if (!canEditSurvey(session, survey)) {
+    return { authorized: false, status: 403, error: "No autorizado para consultar resultados" } as const;
+  }
+  return { authorized: true, survey, session } as const;
 }
 
 // POST /api/responses - Create or submit a survey response
@@ -66,9 +84,11 @@ export async function POST(request: NextRequest) {
 
       const existingId = body.responseId;
       if (existingId) {
-        const existing = await prisma.response.findUnique({ where: { id: existingId } });
+        const existing = await prisma.response.findFirst({
+          where: { id: existingId, surveyId },
+        });
         if (existing) {
-          return NextResponse.json(existing);
+          return NextResponse.json({ id: existing.id, status: existing.status });
         }
       }
 
@@ -97,6 +117,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(response, { status: 201 });
     }
 
+    if (action === "status") {
+      const access = await authorizeSurveyView(request, surveyId);
+      if (!access.authorized) {
+        return NextResponse.json({ error: access.error }, { status: access.status });
+      }
+      if (typeof body.responseId !== "string") {
+        return NextResponse.json({ error: "responseId required" }, { status: 400 });
+      }
+
+      const response = await prisma.response.findFirst({
+        where: { id: body.responseId, surveyId },
+        select: { status: true },
+      });
+      return NextResponse.json({ status: response?.status ?? null });
+    }
+
     if (action === "abandon") {
       const access = await authorizeSurveyView(request, surveyId);
       if (!access.authorized) {
@@ -108,9 +144,15 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "responseId required" }, { status: 400 });
       }
 
-      const existing = await prisma.response.findUnique({ where: { id: responseId }, select: { status: true } });
+      const existing = await prisma.response.findFirst({
+        where: { id: responseId, surveyId },
+        select: { status: true },
+      });
       if (existing && existing.status !== "COMPLETED" && existing.status !== "ABANDONED") {
-        await prisma.response.update({ where: { id: responseId }, data: { status: "ABANDONED" } });
+        await prisma.response.updateMany({
+          where: { id: responseId, surveyId },
+          data: { status: "ABANDONED" },
+        });
         const survey = await prisma.survey.findUnique({ where: { id: surveyId }, include: { metadata: true } });
         if (survey?.metadata) {
           await prisma.surveyMetadata.update({
@@ -324,17 +366,16 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const access = await authorizeSurveyView(request, surveyId);
+    const access = await authorizeSurveyResults(request, surveyId);
     if (!access.authorized) {
       return NextResponse.json({ error: access.error }, { status: access.status });
     }
 
     // Bloquear la lectura de respuestas hasta alcanzar el umbral de participación
     // (solo para sesiones autenticadas; los respondientes públicos consultan su propio estado)
-    const session = await getSessionFromRequest(request);
-    const thresholdBypassed = canBypassParticipationThreshold(session);
+    const thresholdBypassed = canBypassParticipationThreshold(access.session);
     const hasDeptQuestion = access.survey.questions.some((q: any) => q.type === "DEPARTMENT_SELECT");
-    if (session && hasDeptQuestion && !thresholdBypassed) {
+    if (access.session && hasDeptQuestion && !thresholdBypassed) {
       const completed = await prisma.response.count({
         where: { surveyId, status: "COMPLETED" },
       });

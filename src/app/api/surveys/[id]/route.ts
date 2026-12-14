@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyJWT, canManageSurvey, canViewSurvey, isAllowedOrigin } from "@/lib/auth";
+import {
+  verifyJWT,
+  canManageSurvey,
+  canEditSurvey,
+  canViewSurvey,
+  canRespondSurvey,
+  isAllowedOrigin,
+} from "@/lib/auth";
 
 // GET /api/surveys/[id] - Get a specific survey
 export async function GET(
@@ -9,10 +16,13 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const sessionCookie = request.cookies.get("sdc_session")?.value;
+    const session = sessionCookie ? await verifyJWT(sessionCookie) : null;
     const survey = await prisma.survey.findUnique({
       where: { id },
       include: {
         creator: { select: { id: true, name: true, email: true } },
+        accessGrants: session ? { where: { userId: session.userId } } : false,
         questions: {
           orderBy: { order: "asc" },
           include: { _count: { select: { answers: true } } },
@@ -28,15 +38,21 @@ export async function GET(
       return NextResponse.json({ error: "Survey not found" }, { status: 404 });
     }
 
-    const sessionCookie = request.cookies.get("sdc_session")?.value;
-    const session = sessionCookie ? await verifyJWT(sessionCookie) : null;
     if (!canViewSurvey(session, survey)) {
       return NextResponse.json({ error: "No autorizado" }, { status: 403 });
     }
 
+    const canEdit = canEditSurvey(session, survey);
     const enriched = {
       ...survey,
-      metadata: survey.metadata
+      isOwner: session?.userId === survey.createdBy,
+      canEdit,
+      canRespond: canRespondSurvey(session, survey),
+      questions: canEdit
+        ? survey.questions
+        : survey.questions.map(({ _count, ...question }) => question),
+      departmentConfigs: canEdit ? survey.departmentConfigs : [],
+      metadata: canEdit && survey.metadata
         ? {
             ...survey.metadata,
             completionRate:
@@ -90,12 +106,13 @@ export async function PUT(
       where: { id },
       include: {
         departmentConfigs: true,
+        accessGrants: { where: { userId: session.userId } },
       },
     });
     if (!existingSurvey) {
       return NextResponse.json({ error: "Survey not found" }, { status: 404 });
     }
-    if (!canManageSurvey(session, existingSurvey)) {
+    if (!canEditSurvey(session, existingSurvey)) {
       return NextResponse.json({ error: "No autorizado" }, { status: 403 });
     }
 

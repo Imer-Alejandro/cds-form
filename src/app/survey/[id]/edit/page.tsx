@@ -45,22 +45,79 @@ interface Survey {
   description?: string;
   status: string;
   isPublished: boolean;
+  canEdit: boolean;
   participationThreshold?: number;
   questions: Question[];
 }
 
+function QuestionTypeIcon({ type, className }: { type: string; className: string }) {
+  let shape;
+  switch (type) {
+    case "SHORT_TEXT":
+      shape = <><path d="M4 6h16M4 10h10" /><path d="m16 15 1.5-1.5L19 15l-1.5 1.5L16 15Z" /></>;
+      break;
+    case "LONG_TEXT":
+      shape = <><path d="M4 5h16M4 9h16M4 13h12M4 17h9" /></>;
+      break;
+    case "MULTIPLE_CHOICE":
+      shape = <><circle cx="6" cy="6" r="2" /><circle cx="6" cy="12" r="2" /><circle cx="6" cy="18" r="2" /><path d="M11 6h9M11 12h9M11 18h9" /></>;
+      break;
+    case "CHECKBOX":
+      shape = <><rect x="4" y="4" width="5" height="5" rx="1" /><path d="m5.5 6.5 1 1 2-2" /><path d="M12 6.5h8M4 14h5v5H4zM12 16.5h8" /></>;
+      break;
+    case "RATING":
+      shape = <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z" />;
+      break;
+    case "SCALE":
+      shape = <><path d="M4 12h16M5 9v6M9 10v4M13 9v6M17 10v4M21 9v6" /></>;
+      break;
+    case "DATE":
+      shape = <><rect x="3.5" y="5" width="17" height="15" rx="2" /><path d="M7 3v4M17 3v4M4 9h16M8 13h2M14 13h2M8 16h2" /></>;
+      break;
+    case "EMAIL":
+      shape = <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>;
+      break;
+    case "NET_PROMOTER_SCORE":
+      shape = <><path d="M4 19V5M4 19h17M8 15l4-4 3 2 5-6" /><path d="M16 7h4v4" /></>;
+      break;
+    case "DEPARTMENT_SELECT":
+      shape = <><path d="M4 20V5l8-2 8 2v15M2 20h20" /><path d="M8 7h2M14 7h2M8 11h2M14 11h2M11 20v-5h2v5" /></>;
+      break;
+    case "SIGNATURE":
+      shape = <><path d="M3 17c3-1 4-7 6-7 2 0-1 7 1 7 1 0 2-4 3-4s0 4 2 4c1 0 2-2 3-2" /><path d="M4 21h16" /></>;
+      break;
+    default:
+      shape = <><path d="M4 6h16M4 12h16M4 18h16" /></>;
+  }
+
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {shape}
+    </svg>
+  );
+}
+
 const questionTypes = [
-  { value: "SHORT_TEXT", label: "Texto Corto", icon: "✍️", hasOptions: false },
-  { value: "LONG_TEXT", label: "Texto Largo", icon: "📝", hasOptions: false },
-  { value: "MULTIPLE_CHOICE", label: "Opción Múltiple", icon: "🔘", hasOptions: true },
-  { value: "CHECKBOX", label: "Casillas", icon: "☑️", hasOptions: true },
-  { value: "RATING", label: "Calificación", icon: "⭐", hasOptions: false },
-  { value: "SCALE", label: "Escala", icon: "📏", hasOptions: false },
-  { value: "DATE", label: "Fecha", icon: "📅", hasOptions: false },
-  { value: "EMAIL", label: "Email", icon: "📧", hasOptions: false },
-  { value: "NET_PROMOTER_SCORE", label: "NPS", icon: "📈", hasOptions: false },
-  { value: "DEPARTMENT_SELECT", label: "Selección de Departamento", icon: "🏢", hasOptions: true, autoOptions: true },
-  { value: "SIGNATURE", label: "Firma", icon: "✒️", hasOptions: false },
+  { value: "SHORT_TEXT", label: "Texto Corto", hasOptions: false },
+  { value: "LONG_TEXT", label: "Texto Largo", hasOptions: false },
+  { value: "MULTIPLE_CHOICE", label: "Opción Múltiple", hasOptions: true },
+  { value: "CHECKBOX", label: "Casillas", hasOptions: true },
+  { value: "RATING", label: "Calificación", hasOptions: false },
+  { value: "SCALE", label: "Escala", hasOptions: false },
+  { value: "DATE", label: "Fecha", hasOptions: false },
+  { value: "EMAIL", label: "Email", hasOptions: false },
+  { value: "NET_PROMOTER_SCORE", label: "NPS", hasOptions: false },
+  { value: "DEPARTMENT_SELECT", label: "Selección de Departamento", hasOptions: true, autoOptions: true },
+  { value: "SIGNATURE", label: "Firma", hasOptions: false },
 ];
 
 const emptyQuestion = {
@@ -135,7 +192,9 @@ function SortableQuestion({
           </button>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2.5">
-              <span className="text-xs font-bold uppercase tracking-wider bg-teal-50 text-[#0d7377] px-2 py-0.5 rounded border border-teal-100">{typeInfo?.icon}</span>
+              <span className="text-xs font-bold uppercase tracking-wider bg-teal-50 text-[#0d7377] px-2 py-1 rounded border border-teal-100">
+                <QuestionTypeIcon type={question.type} className="h-4 w-4" />
+              </span>
               <h3 className="text-base font-bold text-slate-900 truncate">
                 {index + 1}. {question.title}
               </h3>
@@ -204,6 +263,7 @@ export default function SurveyEditorPage() {
       const response = await fetch(`/api/surveys/${surveyId}`);
       if (!response.ok) throw new Error("Survey not found");
       const data = await response.json();
+      if (!data.canEdit) throw new Error("No tienes permiso para editar esta encuesta");
       setSurvey(data);
     } catch (error) {
       showToast("Error al cargar la encuesta", "error");
@@ -548,7 +608,7 @@ export default function SurveyEditorPage() {
                       : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                   }`}
                 >
-                  <span className="text-xl leading-none">{type.icon}</span>
+                  <QuestionTypeIcon type={type.value} className="h-5 w-5 shrink-0" />
                   <span className="font-medium">{type.label}</span>
                 </button>
               ))}

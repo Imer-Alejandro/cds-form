@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
   verifyJWT,
-  buildSurveyAccessFilter,
+  buildSurveyManagementAccessFilter,
   canBypassParticipationThreshold,
 } from "@/lib/auth";
 import {
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     }
     const thresholdBypassed = canBypassParticipationThreshold(session);
 
-    const accessFilter = buildSurveyAccessFilter(session);
+    const accessFilter = buildSurveyManagementAccessFilter(session);
 
     const surveyWhere = surveyId
       ? { AND: [{ id: surveyId }, accessFilter] }

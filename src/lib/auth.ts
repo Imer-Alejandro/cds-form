@@ -116,15 +116,82 @@ export function buildSurveyAccessFilter(session: Record<string, any> | null) {
     return { id: "__no_access__" };
   }
 
-  // Each user only sees the surveys they created
-  return { createdBy: session.userId };
+  return {
+    OR: [
+      { createdBy: session.userId },
+      {
+        isShared: true,
+        accessGrants: {
+          some: {
+            userId: session.userId,
+            OR: [{ canRespond: true }, { canEdit: true }],
+          },
+        },
+      },
+    ],
+  };
 }
 
-export function canViewSurvey(session: Record<string, any> | null, survey: any) {
+export function buildSurveyManagementAccessFilter(session: Record<string, any> | null) {
+  if (!session) {
+    return { id: "__no_access__" };
+  }
+
+  return {
+    OR: [
+      { createdBy: session.userId },
+      {
+        isShared: true,
+        accessGrants: {
+          some: { userId: session.userId, canEdit: true },
+        },
+      },
+    ],
+  };
+}
+
+type SurveyAccessSession = { userId: string };
+type SurveyAccessGrant = { userId: string; canRespond: boolean; canEdit: boolean };
+type SurveyForAccess = {
+  createdBy: string;
+  isPublished?: boolean;
+  isShared?: boolean;
+  accessGrants?: SurveyAccessGrant[] | false;
+};
+
+function hasSurveyGrant(
+  session: SurveyAccessSession | null,
+  survey: SurveyForAccess,
+  permission: "canRespond" | "canEdit" | "either"
+) {
+  return (
+    !!session &&
+    survey.isShared === true &&
+    Array.isArray(survey.accessGrants) &&
+    survey.accessGrants.some(
+      (grant) =>
+        grant.userId === session.userId &&
+        (permission === "either" ? grant.canRespond || grant.canEdit : grant[permission])
+    )
+  );
+}
+
+export function canViewSurvey(session: SurveyAccessSession | null, survey: SurveyForAccess | null) {
+  if (!survey) return false;
+  if (survey.isPublished) return true;
+  return session?.userId === survey.createdBy || hasSurveyGrant(session, survey, "either");
+}
+
+export function canEditSurvey(session: SurveyAccessSession | null, survey: SurveyForAccess | null) {
+  if (!survey || !session) return false;
+  return survey.createdBy === session.userId || hasSurveyGrant(session, survey, "canEdit");
+}
+
+export function canRespondSurvey(session: SurveyAccessSession | null, survey: SurveyForAccess | null) {
   if (!survey) return false;
   if (survey.isPublished) return true;
   if (!session) return false;
-  return survey.createdBy === session.userId;
+  return survey.createdBy === session.userId || hasSurveyGrant(session, survey, "canRespond");
 }
 
 export function canManageSurvey(session: Record<string, any> | null, survey: any) {

@@ -44,9 +44,12 @@ export default function SurveySettingsPage() {
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [loading, setLoading] = useState(true);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showAccessModal, setShowAccessModal] = useState(false);
   const [users, setUsers] = useState<ShareUser[]>([]);
   const [grants, setGrants] = useState<AccessGrant[]>([]);
+  const [savedGrants, setSavedGrants] = useState<AccessGrant[]>([]);
   const [isShared, setIsShared] = useState(false);
+  const [savedIsShared, setSavedIsShared] = useState(false);
   const [savingSharing, setSavingSharing] = useState(false);
   const qrRef = useRef<HTMLDivElement>(null);
   const surveyUrl = typeof window === "undefined" ? "" : `${window.location.origin}/survey/${surveyId}`;
@@ -95,7 +98,9 @@ export default function SurveySettingsPage() {
           if (!active) return;
           setUsers(sharingData.users);
           setGrants(sharingData.grants);
+          setSavedGrants(sharingData.grants);
           setIsShared(sharingData.isShared);
+          setSavedIsShared(sharingData.isShared);
         }
       } catch {
         if (active) {
@@ -148,19 +153,38 @@ export default function SurveySettingsPage() {
     ]);
   }
 
+  function openAccessModal() {
+    setGrants(savedGrants);
+    setIsShared(savedIsShared);
+    setShowAccessModal(true);
+  }
+
+  function closeAccessModal() {
+    if (savingSharing) return;
+    setGrants(savedGrants);
+    setIsShared(savedIsShared);
+    setShowAccessModal(false);
+  }
+
   async function saveSharing() {
     setSavingSharing(true);
     try {
+      const activeGrants = grants.filter((grant) => grant.canRespond || grant.canEdit);
       const response = await fetch(`/api/surveys/${surveyId}/sharing`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           isShared,
-          grants: grants.filter((grant) => grant.canRespond || grant.canEdit),
+          grants: activeGrants,
         }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "No se pudo guardar");
+      setGrants(activeGrants);
+      setSavedGrants(activeGrants);
+      setSavedIsShared(isShared);
+      setSurvey((current) => current ? { ...current, isShared } : current);
+      setShowAccessModal(false);
       showToast("Permisos de acceso guardados", "success");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Error al guardar permisos", "error");
@@ -194,6 +218,8 @@ export default function SurveySettingsPage() {
   if (loading) return <LoadingSpinner text="Cargando configuración..." />;
   if (!survey) return null;
 
+  const sharedUserCount = savedGrants.filter((grant) => grant.canRespond || grant.canEdit).length;
+
   return (
     <main className="min-h-screen bg-[#f5f5f5] py-8 px-6">
       <div className="mx-auto max-w-4xl space-y-6">
@@ -215,98 +241,36 @@ export default function SurveySettingsPage() {
         </motion.div>
 
         {survey.isOwner && (
-          <section className="rounded-lg border border-slate-200 bg-white p-6">
-            <h2 className="text-xl font-semibold text-slate-900">Acceso compartido</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Comparte este formulario con usuarios registrados. Los cambios se guardan al presionar el botón.
-            </p>
-            <label className="mt-5 flex items-center gap-3 text-sm font-medium text-slate-900">
-              <input
-                type="checkbox"
-                checked={isShared}
-                onChange={(event) => setIsShared(event.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-              />
-              Habilitar acceso compartido
-            </label>
-
-            <div className="mt-5 divide-y divide-slate-100">
-              <div className="grid grid-cols-[minmax(0,1fr)_100px_100px] gap-3 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <span>Usuario registrado</span>
-                <span>Responder</span>
-                <span>Editar</span>
-              </div>
-              {users.length === 0 ? (
-                <p className="py-4 text-sm text-slate-500">No hay otros usuarios registrados.</p>
-              ) : (["ADMIN", "MANAGER", "VIEWER"] as const).map((role) => {
-                const groupUsers = users.filter((user) => user.role === role);
-                if (groupUsers.length === 0) return null;
-                const groupGrants = groupUsers.map((user) =>
-                  grants.find((grant) => grant.userId === user.id)
-                );
-                return (
-                  <div key={role}>
-                    <div className="grid grid-cols-[minmax(0,1fr)_100px_100px] items-center gap-3 bg-slate-50 px-2 py-2">
-                      <h3 className="text-sm font-semibold text-slate-700">{USER_GROUP_LABELS[role]}</h3>
-                      <label className="flex items-center gap-2 text-xs text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={groupGrants.every((grant) => grant?.canRespond)}
-                          onChange={(event) => setGroupPermission(role, "canRespond", event.target.checked)}
-                          aria-label={`Permitir responder al grupo ${USER_GROUP_LABELS[role]}`}
-                          className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                        />
-                        Grupo
-                      </label>
-                      <label className="flex items-center gap-2 text-xs text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={groupGrants.every((grant) => grant?.canEdit)}
-                          onChange={(event) => setGroupPermission(role, "canEdit", event.target.checked)}
-                          aria-label={`Permitir editar al grupo ${USER_GROUP_LABELS[role]}`}
-                          className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                        />
-                        Grupo
-                      </label>
-                    </div>
-                    {groupUsers.map((user) => {
-                      const grant = grants.find((item) => item.userId === user.id);
-                      return (
-                        <div key={user.id} className="grid grid-cols-[minmax(0,1fr)_100px_100px] items-center gap-3 py-3">
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
-                            <p className="truncate text-xs text-slate-500">{user.email}</p>
-                          </div>
-                          <label className="flex items-center gap-2 text-sm text-slate-700">
-                            <input
-                              type="checkbox"
-                              checked={grant?.canRespond ?? false}
-                              onChange={(event) => setPermission(user.id, "canRespond", event.target.checked)}
-                              aria-label={`Permitir responder a ${user.name}`}
-                              className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                            />
-                            Sí
-                          </label>
-                          <label className="flex items-center gap-2 text-sm text-slate-700">
-                            <input
-                              type="checkbox"
-                              checked={grant?.canEdit ?? false}
-                              onChange={(event) => setPermission(user.id, "canEdit", event.target.checked)}
-                              aria-label={`Permitir editar a ${user.name}`}
-                              className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                            />
-                            Sí
-                          </label>
-                        </div>
-                      );
-                    })}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+                  <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m16 0v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
+                  </svg>
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-semibold text-slate-900">Acceso compartido</h2>
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      savedIsShared
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-slate-100 text-slate-600"
+                    }`}>
+                      {savedIsShared ? "Activo" : "Desactivado"}
+                    </span>
                   </div>
-                );
-              })}
+                  <p className="mt-1 text-sm text-slate-600">
+                    {savedIsShared
+                      ? `${sharedUserCount} usuario${sharedUserCount === 1 ? "" : "s"} con permisos asignados`
+                      : "Asigna permisos para que otros usuarios puedan responder o editar"}
+                  </p>
+                </div>
+              </div>
+              <Button variant="secondary" onClick={openAccessModal} className="self-start sm:self-auto">
+                Configurar acceso
+              </Button>
             </div>
-            <Button className="mt-5" onClick={saveSharing} loading={savingSharing}>
-              Guardar permisos
-            </Button>
           </section>
         )}
 
@@ -319,7 +283,7 @@ export default function SurveySettingsPage() {
           <h2 className="text-xl font-semibold text-slate-900 mb-4">
             Compartir Encuesta
           </h2>
-          
+
           {!survey.isPublished && (
             <Alert
               type="warning"
@@ -376,6 +340,117 @@ export default function SurveySettingsPage() {
         </motion.div>
 
       </div>
+
+      {survey.isOwner && (
+        <Modal
+          isOpen={showAccessModal}
+          onClose={closeAccessModal}
+          title="Configurar acceso compartido"
+        >
+          <div className="max-h-[65vh] space-y-5 overflow-y-auto pr-1">
+            <p className="text-sm text-slate-600">
+              Elige quién puede responder o editar esta encuesta. Los cambios se aplican al guardarlos.
+            </p>
+
+            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <span>
+                <span className="block text-sm font-semibold text-slate-900">Habilitar acceso compartido</span>
+                <span className="mt-0.5 block text-xs text-slate-500">Permite usar los permisos asignados abajo.</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={isShared}
+                onChange={(event) => setIsShared(event.target.checked)}
+                className="h-4 w-4 shrink-0 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+              />
+            </label>
+
+            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+              <div className="grid grid-cols-[minmax(0,1fr)_76px_76px] gap-2 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 sm:grid-cols-[minmax(0,1fr)_100px_100px] sm:gap-3">
+                <span>Usuario registrado</span>
+                <span>Responder</span>
+                <span>Editar</span>
+              </div>
+              {users.length === 0 ? (
+                <p className="px-3 py-4 text-sm text-slate-500">No hay otros usuarios registrados.</p>
+              ) : (["ADMIN", "MANAGER", "VIEWER"] as const).map((role) => {
+                const groupUsers = users.filter((user) => user.role === role);
+                if (groupUsers.length === 0) return null;
+                const groupGrants = groupUsers.map((user) =>
+                  grants.find((grant) => grant.userId === user.id)
+                );
+                return (
+                  <div key={role}>
+                    <div className="grid grid-cols-[minmax(0,1fr)_76px_76px] items-center gap-2 bg-slate-50 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_100px_100px] sm:gap-3">
+                      <h3 className="text-sm font-semibold text-slate-700">{USER_GROUP_LABELS[role]}</h3>
+                      <label className="flex items-center gap-2 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={groupGrants.every((grant) => grant?.canRespond)}
+                          onChange={(event) => setGroupPermission(role, "canRespond", event.target.checked)}
+                          aria-label={`Permitir responder al grupo ${USER_GROUP_LABELS[role]}`}
+                          className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                        />
+                        Grupo
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={groupGrants.every((grant) => grant?.canEdit)}
+                          onChange={(event) => setGroupPermission(role, "canEdit", event.target.checked)}
+                          aria-label={`Permitir editar al grupo ${USER_GROUP_LABELS[role]}`}
+                          className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                        />
+                        Grupo
+                      </label>
+                    </div>
+                    {groupUsers.map((user) => {
+                      const grant = grants.find((item) => item.userId === user.id);
+                      return (
+                        <div key={user.id} className="grid grid-cols-[minmax(0,1fr)_76px_76px] items-center gap-2 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_100px_100px] sm:gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
+                            <p className="truncate text-xs text-slate-500">{user.email}</p>
+                          </div>
+                          <label className="flex items-center gap-2 text-sm text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={grant?.canRespond ?? false}
+                              onChange={(event) => setPermission(user.id, "canRespond", event.target.checked)}
+                              aria-label={`Permitir responder a ${user.name}`}
+                              className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                            />
+                            Sí
+                          </label>
+                          <label className="flex items-center gap-2 text-sm text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={grant?.canEdit ?? false}
+                              onChange={(event) => setPermission(user.id, "canEdit", event.target.checked)}
+                              aria-label={`Permitir editar a ${user.name}`}
+                              className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                            />
+                            Sí
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex gap-3 border-t border-slate-100 pt-4">
+              <Button variant="secondary" fullWidth onClick={closeAccessModal} disabled={savingSharing}>
+                Cancelar
+              </Button>
+              <Button fullWidth onClick={saveSharing} loading={savingSharing} disabled={savingSharing}>
+                Guardar permisos
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Share Modal */}
       {survey.isOwner && <Modal

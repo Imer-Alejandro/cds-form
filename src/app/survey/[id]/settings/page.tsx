@@ -52,7 +52,35 @@ export default function SurveySettingsPage() {
   const [savedIsShared, setSavedIsShared] = useState(false);
   const [savingSharing, setSavingSharing] = useState(false);
   const qrRef = useRef<HTMLDivElement>(null);
+  const linkCopiedTimeoutRef = useRef<number | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const surveyUrl = typeof window === "undefined" ? "" : `${window.location.origin}/survey/${surveyId}`;
+
+  async function copySurveyLink() {
+    try {
+      await navigator.clipboard.writeText(surveyUrl);
+      setLinkCopied(true);
+      if (linkCopiedTimeoutRef.current !== null) {
+        window.clearTimeout(linkCopiedTimeoutRef.current);
+      }
+      linkCopiedTimeoutRef.current = window.setTimeout(() => {
+        setLinkCopied(false);
+        linkCopiedTimeoutRef.current = null;
+      }, 2400);
+      showToast("Enlace copiado", "success");
+    } catch {
+      setLinkCopied(false);
+      showToast("No se pudo copiar el enlace", "error");
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (linkCopiedTimeoutRef.current !== null) {
+        window.clearTimeout(linkCopiedTimeoutRef.current);
+      }
+    };
+  }, []);
 
   function downloadQR() {
     const container = qrRef.current;
@@ -304,15 +332,33 @@ export default function SurveySettingsPage() {
                   readOnly
                   className="flex-1 rounded-lg border border-slate-300 px-4 py-2 bg-slate-50"
                 />
-                <Button
-                  onClick={() => {
-                    navigator.clipboard.writeText(surveyUrl);
-                    showToast("Enlace copiado", "success");
-                  }}
-                >
-                  Copiar
+                <Button variant={linkCopied ? "success" : "primary"} onClick={copySurveyLink}>
+                  <motion.span
+                    key={linkCopied ? "copied" : "copy"}
+                    initial={{ opacity: 0, scale: 0.85 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="inline-flex items-center gap-2"
+                  >
+                    {linkCopied ? (
+                      <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="m5 12 4 4L19 6" />
+                      </svg>
+                    ) : null}
+                    {linkCopied ? "Copiado" : "Copiar"}
+                  </motion.span>
                 </Button>
               </div>
+              {linkCopied && (
+                <motion.p
+                  role="status"
+                  initial={{ opacity: 0, y: -5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="mt-2 flex items-center gap-2 text-sm font-medium text-emerald-700"
+                >
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  ¡Enlace copiado! Ya puedes compartirlo.
+                </motion.p>
+              )}
             </div>
 
             <div>

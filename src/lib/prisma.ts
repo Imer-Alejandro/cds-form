@@ -1,10 +1,11 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { getDatabaseUrl } from "./database-url";
 
 const globalForPrisma = global as unknown as { prisma: PrismaClient };
 
 function createPrismaClient() {
-  const url = process.env.DATABASE_URL!;
+  const url = getDatabaseUrl();
   const connStr = process.env.VERCEL
     ? url.replace("sslmode=verify-full", "sslmode=require")
     : url;

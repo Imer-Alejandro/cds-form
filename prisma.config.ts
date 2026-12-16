@@ -1,5 +1,8 @@
-import "dotenv/config";
-import { defineConfig, env } from "prisma/config";
+import { loadEnvConfig } from "@next/env";
+import { defineConfig } from "prisma/config";
+import { getDatabaseUrl } from "./src/lib/database-url";
+
+loadEnvConfig(process.cwd());
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
@@ -8,6 +11,6 @@ export default defineConfig({
     seed: "npx tsx prisma/seed.ts",
   },
   datasource: {
-    url: process.env.DATABASE_URL ?? "",
+    url: getDatabaseUrl(),
   },
 });

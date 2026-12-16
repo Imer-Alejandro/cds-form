@@ -582,9 +582,10 @@ export default function RespondSurveyPage() {
                     </div>
                   )}
 
-                  {currentQuestion.type === "DEPARTMENT_SELECT" && (
+                  {["DEPARTMENT_SELECT", "COUNTRY_SELECT", "NATIONALITY_SELECT"].includes(currentQuestion.type) && (
                     <div className="max-w-md mx-auto space-y-3">
                       <select
+                        aria-label={currentQuestion.title}
                         value={answers[currentQuestion.id] || ""}
                         onChange={(e) => {
                           if (e.target.value) {
@@ -593,7 +594,13 @@ export default function RespondSurveyPage() {
                         }}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-5 py-3.5 text-slate-900 transition focus:border-[#0d7377] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0d7377]/10 appearance-none text-center font-medium"
                       >
-                        <option value="" disabled>Selecciona tu departamento...</option>
+                        <option value="" disabled>
+                          {currentQuestion.type === "DEPARTMENT_SELECT"
+                            ? "Selecciona tu departamento..."
+                            : currentQuestion.type === "COUNTRY_SELECT"
+                              ? "Selecciona tu país..."
+                              : "Selecciona tu nacionalidad..."}
+                        </option>
                         {currentQuestion.options?.map((option) => (
                           <option key={option} value={option}>{option}</option>
                         ))}

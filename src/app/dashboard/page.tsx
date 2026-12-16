@@ -634,6 +634,8 @@ export default function Dashboard() {
                       PHONE: "Teléfono",
                       MATRIX: "Matriz",
                       DEPARTMENT_SELECT: "Selección de Departamento",
+                      COUNTRY_SELECT: "Selección de País",
+                      NATIONALITY_SELECT: "Selección de Nacionalidad",
                     };
                     return (
                       <div key={qt.type}>

@@ -9,6 +9,8 @@ export type QuestionType =
   | "EMAIL"
   | "NET_PROMOTER_SCORE"
   | "DEPARTMENT_SELECT"
+  | "COUNTRY_SELECT"
+  | "NATIONALITY_SELECT"
   | "SIGNATURE";
 
 export interface SurveyQuestion {

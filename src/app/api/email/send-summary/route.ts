@@ -67,7 +67,12 @@ export async function POST(request: NextRequest) {
           type: "RATING",
           summary: `Promedio: ${ratingCount > 0 ? (totalRating / ratingCount).toFixed(1) : "N/A"} de 5`,
         });
-      } else if (question.type === "MULTIPLE_CHOICE") {
+      } else if (
+        question.type === "MULTIPLE_CHOICE" ||
+        question.type === "DEPARTMENT_SELECT" ||
+        question.type === "COUNTRY_SELECT" ||
+        question.type === "NATIONALITY_SELECT"
+      ) {
         const counts: Record<string, number> = {};
         for (const a of qAnswers) { if (a.value) counts[a.value] = (counts[a.value] || 0) + 1; }
         const top = Object.entries(counts).sort(([, a], [, b]) => b - a)[0];

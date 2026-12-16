@@ -116,7 +116,13 @@ function getQuestionAnalysis(question: Question, responses: Response[]) {
 
   const type = question.type;
 
-  if (type === "MULTIPLE_CHOICE" || type === "CHECKBOX" || type === "DEPARTMENT_SELECT") {
+  if (
+    type === "MULTIPLE_CHOICE" ||
+    type === "CHECKBOX" ||
+    type === "DEPARTMENT_SELECT" ||
+    type === "COUNTRY_SELECT" ||
+    type === "NATIONALITY_SELECT"
+  ) {
     const opts = parseOptions(question);
     const distribution: Record<string, number> = {};
     opts.forEach((o) => (distribution[o] = 0));
@@ -136,8 +142,21 @@ function getQuestionAnalysis(question: Question, responses: Response[]) {
       }
     }
 
+    const entries = Object.entries(distribution);
+    const chartData =
+      type === "COUNTRY_SELECT" || type === "NATIONALITY_SELECT"
+        ? (() => {
+            const selected = entries
+              .filter(([, value]) => value > 0)
+              .sort(([, a], [, b]) => b - a);
+            const top = selected.slice(0, 10).map(([name, value]) => ({ name, value }));
+            const otherCount = selected.slice(10).reduce((sum, [, value]) => sum + value, 0);
+            return otherCount > 0 ? [...top, { name: "Otros", value: otherCount }] : top;
+          })()
+        : entries.map(([name, value]) => ({ name, value }));
+
     return {
-      chartData: Object.entries(distribution).map(([name, value]) => ({ name, value })),
+      chartData,
       total: answers.length,
     };
   }
@@ -653,7 +672,7 @@ export default function SurveyResultsPage() {
                   ) : (
                     <>
                       {/* MULTIPLE_CHOICE / CHECKBOX / DEPARTMENT_SELECT */}
-                      {(question.type === "MULTIPLE_CHOICE" || question.type === "CHECKBOX" || question.type === "DEPARTMENT_SELECT") && analysis.chartData && (
+                      {(question.type === "MULTIPLE_CHOICE" || question.type === "CHECKBOX" || question.type === "DEPARTMENT_SELECT" || question.type === "COUNTRY_SELECT" || question.type === "NATIONALITY_SELECT") && analysis.chartData && (
                         <div className="grid gap-6 lg:grid-cols-2 items-center">
                           <ResponsiveContainer width="100%" height={Math.max(200, analysis.chartData.length * 40)}>
                             <BarChart data={analysis.chartData} layout="vertical" margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>

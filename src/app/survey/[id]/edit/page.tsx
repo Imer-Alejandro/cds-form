@@ -24,6 +24,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { COMPANY_DEPARTMENTS, isPrivateDepartment } from "@/lib/departments";
+import { COUNTRY_OPTIONS, NATIONALITY_OPTIONS } from "@/lib/geography";
 
 interface Question {
   id: string;
@@ -83,6 +84,10 @@ function QuestionTypeIcon({ type, className }: { type: string; className: string
     case "DEPARTMENT_SELECT":
       shape = <><path d="M4 20V5l8-2 8 2v15M2 20h20" /><path d="M8 7h2M14 7h2M8 11h2M14 11h2M11 20v-5h2v5" /></>;
       break;
+    case "COUNTRY_SELECT":
+    case "NATIONALITY_SELECT":
+      shape = <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></>;
+      break;
     case "SIGNATURE":
       shape = <><path d="M3 17c3-1 4-7 6-7 2 0-1 7 1 7 1 0 2-4 3-4s0 4 2 4c1 0 2-2 3-2" /><path d="M4 21h16" /></>;
       break;
@@ -117,6 +122,8 @@ const questionTypes = [
   { value: "EMAIL", label: "Email", hasOptions: false },
   { value: "NET_PROMOTER_SCORE", label: "NPS", hasOptions: false },
   { value: "DEPARTMENT_SELECT", label: "Selección de Departamento", hasOptions: true, autoOptions: true },
+  { value: "COUNTRY_SELECT", label: "Selección de País", hasOptions: true, autoOptions: true },
+  { value: "NATIONALITY_SELECT", label: "Selección de Nacionalidad", hasOptions: true, autoOptions: true },
   { value: "SIGNATURE", label: "Firma", hasOptions: false },
 ];
 
@@ -320,6 +327,8 @@ export default function SurveyEditorPage() {
 
     const selectedType = questionTypes.find((t) => t.value === form.type);
     const isDeptSelect = form.type === "DEPARTMENT_SELECT";
+    const isCountrySelect = form.type === "COUNTRY_SELECT";
+    const isNationalitySelect = form.type === "NATIONALITY_SELECT";
 
     if (isDeptSelect && !editingQuestion) {
       const alreadyExists = survey?.questions?.some((q: any) => q.type === "DEPARTMENT_SELECT");
@@ -344,6 +353,10 @@ export default function SurveyEditorPage() {
 
     if (isDeptSelect) {
       payload.options = [...COMPANY_DEPARTMENTS, "Prefiero no decir"];
+    } else if (isCountrySelect) {
+      payload.options = COUNTRY_OPTIONS;
+    } else if (isNationalitySelect) {
+      payload.options = NATIONALITY_OPTIONS;
     } else if (needsOptions) {
       payload.options = form.options;
     }
@@ -637,7 +650,23 @@ export default function SurveyEditorPage() {
               </div>
             </div>
           )}
-          {selectedType?.hasOptions && form.type !== "DEPARTMENT_SELECT" && (
+          {(form.type === "COUNTRY_SELECT" || form.type === "NATIONALITY_SELECT") && (
+            <div className="rounded-lg border border-teal-200 bg-teal-50 p-4">
+              <label className="block text-sm font-medium text-teal-800 mb-2">
+                Lista global en español
+              </label>
+              <p className="text-xs text-teal-700">
+                {form.type === "COUNTRY_SELECT"
+                  ? `${COUNTRY_OPTIONS.length} países`
+                  : `${NATIONALITY_OPTIONS.length} nacionalidades`}{" "}
+                se agregan automáticamente; no tienes que escribir las opciones.
+              </p>
+              <p className="mt-2 text-xs text-teal-700">
+                Ejemplos: {(form.type === "COUNTRY_SELECT" ? COUNTRY_OPTIONS : NATIONALITY_OPTIONS).slice(0, 6).join(", ")}…
+              </p>
+            </div>
+          )}
+          {selectedType?.hasOptions && !selectedType.autoOptions && (
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
               <label className="block text-sm font-medium text-slate-900 mb-2">Opciones</label>
               {form.options.length > 0 && (
